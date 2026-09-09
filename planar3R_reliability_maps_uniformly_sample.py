@@ -440,12 +440,13 @@ def main_function():
     cr_list.append(0)
     color_list, sm = normalize_and_map_colors(cr_list)
 
-    d = 3.0 / proposed_sample_num
-    edges = np.arange(-3, 3 + 1e-6, d)
+    workspace_radius = np.sum(L)
+    d = workspace_radius / proposed_sample_num
+    edges = np.arange(-workspace_radius, workspace_radius + 1e-6, d)
     n_cells = edges.size - 1             # cells per axis
-    centers = np.linspace(-3 + d/2, 3 - d/2, n_cells)
+    centers = np.linspace(-workspace_radius + d/2, workspace_radius - d/2, n_cells)
     x_c, y_c = np.meshgrid(centers, centers)
-    mask = x_c**2 + y_c**2 <= 9
+    mask = x_c**2 + y_c**2 <= workspace_radius ** 2
     x_values=x_c[mask]
     y_values=y_c[mask]
     points = np.column_stack((x_values, y_values))
@@ -466,7 +467,6 @@ def main_function():
             level += 1
             b_r = reliable_beta_ranges[b_r_index]
 
-            z_level = b_r_index * 2
             color = color_list[b_r_index]
 
             f_to = F_list[b_r_index]
@@ -510,11 +510,12 @@ def main_function():
     print(f"Loop took {end - start:.6f} seconds")
 
     ax.set_aspect('equal', adjustable='box')
-    ax.set_xlim(-3, 3)
-    ax.set_ylim(-3, 3)
+    ax.set_xlim(-workspace_radius, workspace_radius)
+    ax.set_ylim(-workspace_radius, workspace_radius)
     ax.set_xlabel("x", fontsize=25)
     ax.set_ylabel("y", fontsize=25)
-    tick_positions = [-2,-1, 0, 1,2]
+    tick_positions = [-workspace_radius / 3.0 * 2.0, -workspace_radius / 3.0, 0,
+                      workspace_radius / 3.0, workspace_radius / 3.0 * 2.0]
     ax.set_xticks(tick_positions)
     ax.set_yticks(tick_positions)
     ax.tick_params(axis='x', labelsize=18)  # Increase font size for X-axis ticks

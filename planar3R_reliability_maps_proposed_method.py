@@ -532,7 +532,7 @@ def main_function():
     final_wedges = []
     final_colors = []
 
-    section_length = 3.0 / sample_num
+    section_length = np.sum(L) / sample_num
     x_values = (np.arange(sample_num) + 0.5) * section_length
     y_values = np.zeros(sample_num)
     points = np.column_stack((x_values, y_values))
@@ -576,7 +576,7 @@ def main_function():
         for b_r_index in indices:
             level+=1
             b_r = reliable_beta_ranges[b_r_index]
-            z_level = b_r_index * 2
+            z_level = b_r_index * 2 + 2
             color = color_list[b_r_index]
 
             for beta_range in b_r:
@@ -670,6 +670,16 @@ def main_function():
                 final_wedges.append(wedge)
                 final_colors.append(color)
 
+            poly3d = wedge_to_poly3d(wedge, 0)
+            ax.add_collection3d(
+                Poly3DCollection(
+                    [poly3d],
+                    facecolor=color,
+                    edgecolor=color,
+                    alpha=1.0
+                )
+            )
+
     end = time.perf_counter()
     print(f"Loop took {end - start:.6f} seconds")
 
@@ -679,7 +689,7 @@ def main_function():
 
     ax.set_xlim(-np.sum(L), np.sum(L))
     ax.set_ylim(-np.sum(L), np.sum(L))
-    ax.set_zlim(0, 12)
+    ax.set_zlim(0, 14)
     ax.set_xlabel("x")
     ax.set_ylabel("y")
     tick_positions = [-2, 0, 2]
@@ -692,10 +702,11 @@ def main_function():
     cbar.set_ticks(tick_positions)
     cbar.set_ticklabels([f"{tick:.1f}" for tick in tick_positions])
     # Define the new labels and corresponding tick positionsq
-    z_tick_labels = [r'$\mathit{F}=\{1\}$', r'$\mathit{F}=\{2\}$', r'$\mathit{F}=\{3\}$',
-                     r'$\mathit{F}=\{1,2\}$', r'$\mathit{F}=\{1,3\}$', r'$\mathit{F}=\{2,3\}$', r'$\mathit{F}=\{1,2,3\}$']
+    z_tick_labels = [r'$\mathit{F}=\emptyset$', r'$\mathit{F}=\{1\}$', r'$\mathit{F}=\{2\}$',
+                     r'$\mathit{F}=\{3\}$', r'$\mathit{F}=\{1,2\}$', r'$\mathit{F}=\{1,3\}$',
+                     r'$\mathit{F}=\{2,3\}$', r'$\mathit{F}=\{1,2,3\}$']
     ax.tick_params(axis='z', labelsize=18) 
-    z_tick_positions = [0, 2, 4, 6, 8, 10, 12]  # These match your z_level values
+    z_tick_positions = [0, 2, 4, 6, 8, 10, 12, 14]  # These match your z_level values
     
     # Set the new labels on the Z-axis
     ax.set_zticks(z_tick_positions)

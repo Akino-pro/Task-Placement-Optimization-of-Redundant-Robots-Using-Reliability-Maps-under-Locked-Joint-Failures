@@ -440,13 +440,14 @@ def main_function():
 
     # ---------- plotting ----------
     fig, ax = plt.subplots(figsize=(6, 6))
+    workspace_radius = np.sum(L)
 
     theta = np.random.rand(random_sample_num) * 2 * np.pi
-    r = np.sqrt(np.random.rand(random_sample_num)) * 3
+    r = np.sqrt(np.random.rand(random_sample_num)) * workspace_radius
     x_values = r * np.cos(theta )
     y_values = r * np.sin(theta )
     points = np.column_stack((x_values, y_values))
-    diam = 3.0 / proposed_sample_num #to make sure precision similar to proposed method
+    diam = workspace_radius / proposed_sample_num #to make sure precision similar to proposed method
 
 
 
@@ -503,11 +504,12 @@ def main_function():
     print(f"Loop took {end - start:.6f} seconds")
 
     ax.set_aspect('equal', adjustable='box')
-    ax.set_xlim(-3, 3)
-    ax.set_ylim(-3, 3)
+    ax.set_xlim(-workspace_radius, workspace_radius)
+    ax.set_ylim(-workspace_radius, workspace_radius)
     ax.set_xlabel("x", fontsize=25)
     ax.set_ylabel("y", fontsize=25)
-    tick_positions = [-2,-1, 0, 1,2]
+    tick_positions = [-workspace_radius / 3.0 * 2.0, -workspace_radius / 3.0, 0,
+                      workspace_radius / 3.0, workspace_radius / 3.0 * 2.0]
     ax.set_xticks(tick_positions)
     ax.set_yticks(tick_positions)
     ax.tick_params(axis='x', labelsize=18)  # Increase font size for X-axis ticks
