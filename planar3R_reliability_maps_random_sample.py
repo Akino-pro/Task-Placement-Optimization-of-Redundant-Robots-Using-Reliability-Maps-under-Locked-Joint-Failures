@@ -263,6 +263,8 @@ def find_random_ssm(x_target, all_ssm_theta_list):
     ssm_found = True
 
     # ip_ranges=[]
+    # Close the traced loop before extracting all intervals.
+    ssm_theta_list.append(ssm_theta_list[0])
     ip_ranges, tof = find_intersection_points(ssm_theta_list)
     single_intersection_tf = find_single_intersection(ssm_theta_list)
     # ip_ranges = union_ranges(ip_ranges)
@@ -287,8 +289,11 @@ def compute_beta_range(x, y):
         ik, iprs, cp_ranges, all_theta, ssm_found_tf, single_intersection_tf = find_random_ssm(
             target_x, all_theta)
         single_intersection_tf_all = single_intersection_tf_all or single_intersection_tf
-        if not ik: break
+        if not ik and not ssm_found:
+            break
         find_count += 1
+        if not ik:
+            continue
         iprs = extend_ranges(iprs)
 
         for intersection_range in iprs:

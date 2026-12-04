@@ -14,17 +14,19 @@ step_size = 0.01
 terminate_threshold = 9.0 / 5.0 * step_size
 ssm_finding_num = 20
 max_ssm = 2
-sample_num = 32
+sample_num = 512
 
 
 #joint reliabilities
-r1 = 0.9
-r2 = 0.9
-r3 = 0.5
+r1 = 2.0/3.0
+r2 = 2.0/3.0
+r3 = 2.0/3.0
 
 
 L=[1.4730585535218415, 0.0012204516043387876, 1.5257209948738197]
 CA=[[-2.923316619542279, 2.923316619542279], [-2.259564909688944, 2.472685303382877], [-0.19861917260970885, 2.273666386265002]]
+L=[1, 1, 1]
+CA=[[-18.21*np.pi/180.0,18.21*np.pi/180.0], [-111.34*np.pi/180.0, 111.34*np.pi/180.0], [-111.34*np.pi/180.0, 111.34*np.pi/180.0]]
 C_dot_A = CA.copy()
 C_dot_A[0] = (-np.pi, np.pi)
 
@@ -298,6 +300,8 @@ def find_random_ssm(x_target, all_ssm_theta_list):
     #print(f'found a new ssm with {num} points.')
     ssm_found = True
 
+    # Close the traced loop before extracting all intervals.
+    ssm_theta_list.append(ssm_theta_list[0])
     ip_ranges, tof = find_intersection_points(ssm_theta_list)
     single_intersection_tf=find_single_intersection(ssm_theta_list)
     cp_ranges = find_critical_points(ssm_theta_list)
@@ -354,8 +358,11 @@ def compute_beta_range(x, y):
         ik, iprs, cp_ranges, all_theta, ssm_found_tf, single_intersection_tf = find_random_ssm(
             target_x, all_theta)
         single_intersection_tf_all=single_intersection_tf_all or single_intersection_tf
-        if not ik: break
+        if not ik and not ssm_found:
+            break
         find_count += 1
+        if not ik:
+            continue
         iprs = extend_ranges(iprs)
 
         for intersection_range in iprs:

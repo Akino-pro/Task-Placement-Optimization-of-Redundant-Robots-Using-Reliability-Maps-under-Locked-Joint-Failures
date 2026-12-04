@@ -266,7 +266,6 @@ def find_critical_points(ssm_theta_list):
         thetas_cp_range[2] = [ssm_theta_list[0][2][0], ssm_theta_list[0][2][0]]
         thetas_cp_range[3] = [ssm_theta_list[0][3][0], ssm_theta_list[0][3][0]]
         previous_theta = ssm_theta_list[0]
-        ssm_theta_list.append(previous_theta)
         for theta_index in range(1, len(ssm_theta_list)):
             theta = ssm_theta_list[theta_index]
             for i in range(4):
@@ -337,6 +336,7 @@ def find_random_ssm(x_target, all_ssm_theta_list, robot, C_dot_A):
             print('stuck at a too small smm')
             theta_prime = theta
             num = 0
+            ssm_theta_list = []
         ssm_theta_list.append(theta)
 
     """
@@ -399,6 +399,8 @@ def find_random_ssm(x_target, all_ssm_theta_list, robot, C_dot_A):
     # print(f'found a new ssm with {num} points.')
     ssm_found = True
 
+    # Close the traced loop before extracting all intervals.
+    ssm_theta_list.append(ssm_theta_list[0])
     ip_ranges, tof = find_intersection_points(ssm_theta_list, C_dot_A)
     cp_ranges = find_critical_points(ssm_theta_list)
     single_intersection_tf = find_single_intersection(ssm_theta_list)
@@ -415,10 +417,13 @@ def compute_beta_range(x, y, z, robot, C_dot_A, CA):
     find_count = 0
     ssm_found = 0
     while find_count < ssm_finding_num and ssm_found < max_ssm:
-        ik, iprs, cp_ranges, all_theta, ssm_found_tf = find_random_ssm(
+        ik, iprs, cp_ranges, all_theta, ssm_found_tf, _ = find_random_ssm(
             target_x, all_theta, robot, C_dot_A)
-        if not ik: break
+        if not ik and not ssm_found:
+            break
         find_count += 1
+        if not ik:
+            continue
         iprs = extend_ranges(iprs)
         for intersection_range in iprs:
             beta0_lm = CA[0][0] - intersection_range[1]
@@ -641,8 +646,11 @@ def compute_reliable_beta_range(x, y, z, robot, C_dot_A, CA, all_reliable_beta_r
         ik, iprs, cp_ranges, all_theta, ssm_found_tf, single_intersection_tf = find_random_ssm(
             target_x, all_theta, robot, C_dot_A)
         single_intersection_tf_all = single_intersection_tf_all or single_intersection_tf
-        if not ik: break
+        if not ik and not ssm_found:
+            break
         find_count += 1
+        if not ik:
+            continue
         iprs = extend_ranges(iprs)
         for intersection_range in iprs:
             beta0_lm = CA[0][0] - intersection_range[1]

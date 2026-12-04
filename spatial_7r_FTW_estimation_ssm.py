@@ -515,6 +515,8 @@ def find_random_ssm(r, x_target, all_ssm_theta_list, robot, C_dot_A, C_dot_A_7):
     print(f'found a new ssm with {num} points.')
     ssm_found = True
 
+    # Close the traced loop before extracting all intervals.
+    ssm_theta_list.append(ssm_theta_list[0])
     ip_ranges = find_intersection_points(ssm_theta_list, C_dot_A)
     ip_ranges_alpha = find_ip_7th_joint(ssm_theta_list, C_dot_A_7)
     cp_ranges = find_critical_points(ssm_theta_list)
@@ -544,8 +546,11 @@ def compute_beta_range(r, target_x, robot, C_dot_A, CA):
         ik, iprs, cp_ranges, all_theta, ssm_found_tf, iprs7,single_intersection_tf = find_random_ssm(
             r, target_x, all_theta, robot, C_dot_A, C_dot_A_7)
         single_intersection_tf_all=single_intersection_tf_all or single_intersection_tf
-        if not ik: break
+        if not ik and not ssm_found:
+            break
         find_count += 1
+        if not ik:
+            continue
         iprs = extend_ranges(iprs)
         iprs7 = extend_ranges(iprs7)
         for intersection_range in iprs:
