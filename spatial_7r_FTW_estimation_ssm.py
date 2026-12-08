@@ -6,6 +6,10 @@ from scipy.linalg import null_space
 from roboticstoolbox import DHRobot, RevoluteDH
 from spatialmath import SE3
 from scipy.spatial.transform import Rotation as R
+from helper_functions import (
+    intersect_angle_ranges, joint_rotation_ranges, periodic_angle_intervals,
+    projection_covers_joint_limits,
+)
 from helper_functions import fibonacci_sphere_angles, union_ranges, compute_reliability, compute_reliability_by_f_list, generate_grid_centers
 
 
@@ -68,35 +72,10 @@ def sample_points_in_ranges(ranges, min_distance):
 
     return sampled_points
 def convert_to_C_dot_A(CA):
-    """
-    Converts a list of ranges CA to C_dot_A by handling wrap-around cases around [-π, π].
+    """Represent the artificial limits as periodic principal-angle intervals."""
+    return [periodic_angle_intervals(lo, hi) for lo, hi in CA]
 
-    Parameters:
-        CA (list of tuples): List of ranges, each as (lower, upper).
 
-    Returns:
-        list of lists of tuples: C_dot_A with each original range and any additional ranges to handle wrap-around.
-    """
-    C_dot_A = []
-
-    for lower, upper in CA:
-        # Initialize the sublist for the current range
-        sublist = [(lower, upper)]
-
-        # Check if the lower limit is below -π
-        if lower < -np.pi:
-            # Add [lower + 2π, upper + 2π] to handle wrap-around
-            sublist.append((lower + 2 * np.pi, upper + 2 * np.pi))
-
-        # Check if the upper limit is above π
-        if upper > np.pi:
-            # Add [lower - 2π, upper - 2π] to handle wrap-around
-            sublist.append((lower - 2 * np.pi, upper - 2 * np.pi))
-
-        # Append the sublist to C_dot_A
-        C_dot_A.append(sublist)
-
-    return C_dot_A
 def convert_plot_to_voxel_matrix(ax, grid_size=100, plot_range=(-4, 4)):
     """
     Convert a Matplotlib 3D plot to a binary 3D matrix (voxel grid) by checking if each voxel
@@ -350,15 +329,17 @@ def find_critical_points(ssm_theta_list):
         thetas_cp_sum[j] = union_ranges(thetas_cp_sum[j])
     # print(thetas_cp_sum)
     return thetas_cp_sum
-def find_single_intersection(ssm_theta_list):
+def find_single_intersection(ssm_theta_list, limits=None):
+    ranges_by_joint = [periodic_angle_intervals(lo, hi) for lo, hi in (CA if limits is None else limits)]
     tof = False
     for theta_index in range(len(ssm_theta_list)):
         theta_flatten = ssm_theta_list[theta_index].flatten()
-        if all(r[0] <= v <= r[1] for v, r in zip(theta_flatten, CA)):
+        if all(any(lo <= v <= hi for lo, hi in ranges)
+               for v, ranges in zip(theta_flatten, ranges_by_joint)):
             tof = True
 
     return tof
-def find_random_ssm(r, x_target, all_ssm_theta_list, robot, C_dot_A, C_dot_A_7):
+def find_random_ssm(r, x_target, all_ssm_theta_list, robot, C_dot_A, C_dot_A_7, limits=None):
     ssm_found = False
 
     # Initialize random joint configuration
@@ -520,11 +501,9 @@ def find_random_ssm(r, x_target, all_ssm_theta_list, robot, C_dot_A, C_dot_A_7):
     ip_ranges = find_intersection_points(ssm_theta_list, C_dot_A)
     ip_ranges_alpha = find_ip_7th_joint(ssm_theta_list, C_dot_A_7)
     cp_ranges = find_critical_points(ssm_theta_list)
-    single_intersection_tf = find_single_intersection(ssm_theta_list)
+    single_intersection_tf = find_single_intersection(ssm_theta_list, limits)
     return True, ip_ranges, cp_ranges, all_ssm_theta_list, ssm_found, ip_ranges_alpha,single_intersection_tf
 def compute_beta_range(r, target_x, robot, C_dot_A, CA):
-    all_smm_beta_range = []
-    all_alpha_ranges = []
     all_theta = []
     alpha0_ranges = []
     beta0_ranges = []
@@ -535,7 +514,6 @@ def compute_beta_range(r, target_x, robot, C_dot_A, CA):
     theta5_ranges = []
     theta6_ranges = []
     theta7_ranges = []
-    F_list=[]
     find_count = 0
     ssm_found = 0
     C_dot_A_7 = CA.copy()
@@ -544,7 +522,7 @@ def compute_beta_range(r, target_x, robot, C_dot_A, CA):
     single_intersection_tf_all = False
     while find_count < ssm_finding_num and ssm_found < max_ssm:
         ik, iprs, cp_ranges, all_theta, ssm_found_tf, iprs7,single_intersection_tf = find_random_ssm(
-            r, target_x, all_theta, robot, C_dot_A, C_dot_A_7)
+            r, target_x, all_theta, robot, C_dot_A, C_dot_A_7, limits=CA)
         single_intersection_tf_all=single_intersection_tf_all or single_intersection_tf
         if not ik and not ssm_found:
             break
@@ -556,31 +534,12 @@ def compute_beta_range(r, target_x, robot, C_dot_A, CA):
         for intersection_range in iprs:
             beta0_lm = CA[0][0] - intersection_range[1]
             beta0_um = CA[0][1] - intersection_range[0]
-            # print(beta0_lm, beta0_um)
-            if beta0_um - beta0_lm >= 2 * np.pi:
-                beta0_ranges.append([-np.pi, np.pi])
-            elif beta0_lm < -np.pi:
-                beta0_ranges.append([beta0_lm + 2 * np.pi, np.pi])
-                beta0_ranges.append([-np.pi, beta0_um])
-            elif beta0_um > np.pi:
-                beta0_ranges.append([-np.pi, beta0_um - 2 * np.pi])
-                beta0_ranges.append([beta0_lm, np.pi])
-            else:
-                beta0_ranges.append([beta0_lm, beta0_um])
+            beta0_ranges.extend(periodic_angle_intervals(beta0_lm, beta0_um))
 
         for intersection_range in iprs7:
             alpha0_lm = CA[6][0] - intersection_range[1]
             alpha0_um = CA[6][1] - intersection_range[0]
-            if alpha0_um - alpha0_lm >= 2 * np.pi:
-                alpha0_ranges.append([-np.pi, np.pi])
-            elif alpha0_lm < -np.pi:
-                alpha0_ranges.append([alpha0_lm + 2 * np.pi, np.pi])
-                alpha0_ranges.append([-np.pi, alpha0_um])
-            elif alpha0_um > np.pi:
-                alpha0_ranges.append([-np.pi, alpha0_um - 2 * np.pi])
-                alpha0_ranges.append([alpha0_lm, np.pi])
-            else:
-                alpha0_ranges.append([alpha0_lm, alpha0_um])
+            alpha0_ranges.extend(periodic_angle_intervals(alpha0_lm, alpha0_um))
         if ssm_found_tf:  ssm_found += 1; find_count = 0
 
         for cp_range in cp_ranges[0]:
@@ -598,297 +557,20 @@ def compute_beta_range(r, target_x, robot, C_dot_A, CA):
         for cp_range in cp_ranges[6]:
             if cp_range[0] > -np.inf: theta7_ranges.append(cp_range)
 
-    #if len(theta1_ranges) == 0: return [], [],0
-    #if len(theta2_ranges) == 0: return [], [],0
-    #if len(theta3_ranges) == 0: return [], [],0
-    #if len(theta4_ranges) == 0: return [], [],0
-    theta1_ranges_union = union_ranges(theta1_ranges)
-    theta2_ranges_union = union_ranges(theta2_ranges)
-    theta3_ranges_union = union_ranges(theta3_ranges)
-    theta4_ranges_union = union_ranges(theta4_ranges)
-    theta5_ranges_union = union_ranges(theta5_ranges)
-    theta6_ranges_union = union_ranges(theta6_ranges)
-    theta7_ranges_union = union_ranges(theta7_ranges)
+    projections = (theta1_ranges, theta2_ranges, theta3_ranges, theta4_ranges,
+                   theta5_ranges, theta6_ranges, theta7_ranges)
+    j1_shifts = joint_rotation_ranges(theta1_ranges, CA[0])
+    j7_shifts = joint_rotation_ranges(theta7_ranges, CA[6])
+    reference = [
+        projection_covers_joint_limits(projection, limits)
+        for projection, limits in zip(projections, CA)
+    ]
+    F_list = [0, *(i for i, covered in enumerate(reference, 1) if covered)] if single_intersection_tf_all else []
 
-    """
-    if len(all_theta) != 0:
-        points = np.array(all_theta)
-
-        plt.figure()
-        plt.scatter(points[:, 0], points[:, 1], c='b', marker='o')
-
-        # Set labels
-        plt.xlabel('theta1')
-        plt.ylabel('theta2')
-
-        # Set plot limits for better visualization
-        plt.xlim([-np.pi, np.pi])
-        plt.ylim([-np.pi, np.pi])
-
-        plt.show()
-
-        plt.figure()
-        plt.scatter(points[:, 1], points[:, 2], c='b', marker='o')
-
-        # Set labels
-        plt.xlabel('theta2')
-        plt.ylabel('theta3')
-
-        # Set plot limits for better visualization
-        plt.xlim([-np.pi, np.pi])
-        plt.ylim([-np.pi, np.pi])
-
-        plt.show()
-
-        plt.figure()
-        plt.scatter(points[:, 2], points[:, 3], c='b', marker='o')
-
-        # Set labels
-        plt.xlabel('theta3')
-        plt.ylabel('theta4')
-
-        # Set plot limits for better visualization
-        plt.xlim([-np.pi, np.pi])
-        plt.ylim([-np.pi, np.pi])
-
-        plt.show()
-
-        plt.figure()
-        plt.scatter(points[:, 3], points[:, 0], c='b', marker='o')
-
-        # Set labels
-        plt.xlabel('theta4')
-        plt.ylabel('theta1')
-
-        # Set plot limits for better visualization
-        plt.xlim([-np.pi, np.pi])
-        plt.ylim([-np.pi, np.pi])
-
-        plt.show()
-    """
-    ion1_alpha = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    if single_intersection_tf_all: F_list.append(0)
-    for tr in theta1_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[0][0] >= tr[0] and CA[0][1] <= tr[1]:
-            ion1_alpha = True
-            if single_intersection_tf_all: F_list.append(1)
-
-    if CA[0][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[0][1] <= has_negative_pi_range and CA[0][0] + 2 * np.pi >= has_positive_pi_range:
-                ion1_alpha = True
-                if single_intersection_tf_all: F_list.append(1)
-
-    if CA[0][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[0][1] - 2 * np.pi <= has_negative_pi_range and CA[0][0] >= has_positive_pi_range:
-                ion1_alpha = True
-                if single_intersection_tf_all: F_list.append(1)
-
-    ion1 = False
-    min_beta1 = 0
-    max_beta1 = 0
-    theta1_ranges_union = extend_ranges(theta1_ranges_union)
-    for tr in theta1_ranges_union:
-        if CA[0][0] >= tr[0] and CA[0][1] <= tr[1]:
-            ion1 = True
-            if single_intersection_tf_all: F_list.append(1)
-            # print('joint 1 succeed')
-            min_beta1 = CA[0][1] - tr[1]
-            max_beta1 = CA[0][0] - tr[0]
-            if (max_beta1 - min_beta1 >= 2 * np.pi) or (tr[0] == -np.pi and tr[1] == np.pi):
-                max_beta1 = np.pi
-                min_beta1 = -np.pi
-
-    ion2 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta2_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[1][0] >= tr[0] and CA[1][1] <= tr[1]:
-            ion2 = True
-            if single_intersection_tf_all: F_list.append(2)
-            # print('joint 2 succeed')
-    if CA[1][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[1][1] <= has_negative_pi_range and CA[1][0] + 2 * np.pi >= has_positive_pi_range:
-                ion2 = True
-                if single_intersection_tf_all: F_list.append(2)
-                # print('joint 2 succeed')
-    if CA[1][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[1][1] - 2 * np.pi <= has_negative_pi_range and CA[1][0] >= has_positive_pi_range:
-                ion2 = True
-                if single_intersection_tf_all: F_list.append(2)
-                # print('joint 2 succeed')
-
-    ion3 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta3_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[2][0] >= tr[0] and CA[2][1] <= tr[1]:
-            ion3 = True
-            if single_intersection_tf_all: F_list.append(3)
-            # print('joint 3 succeed')
-    if CA[2][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[2][1] <= has_negative_pi_range and CA[2][0] + 2 * np.pi >= has_positive_pi_range:
-                ion3 = True
-                if single_intersection_tf_all: F_list.append(3)
-                # print('joint 3 succeed')
-    if CA[2][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[2][1] - 2 * np.pi <= has_negative_pi_range and CA[2][0] >= has_positive_pi_range:
-                ion3 = True
-                if single_intersection_tf_all: F_list.append(3)
-                # print('joint 3 succeed')
-
-    ion4 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta4_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[3][0] >= tr[0] and CA[3][1] <= tr[1]:
-            ion4 = True
-            if single_intersection_tf_all: F_list.append(4)
-            # print('joint 4 succeed')
-    if CA[3][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[3][1] <= has_negative_pi_range and CA[3][0] + 2 * np.pi >= has_positive_pi_range:
-                ion4 = True
-                if single_intersection_tf_all: F_list.append(4)
-                # print('joint 4 succeed')
-    if CA[3][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[3][1] - 2 * np.pi <= has_negative_pi_range and CA[3][0] >= has_positive_pi_range:
-                ion4 = True
-                if single_intersection_tf_all: F_list.append(4)
-                # print('joint 4 succeed')
-
-    ion5 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta5_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[4][0] >= tr[0] and CA[4][1] <= tr[1]:
-            ion5 = True
-            if single_intersection_tf_all: F_list.append(5)
-            # print('joint 5 succeed')
-    if CA[4][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[4][1] <= has_negative_pi_range and CA[4][0] + 2 * np.pi >= has_positive_pi_range:
-                ion5 = True
-                if single_intersection_tf_all: F_list.append(5)
-                # print('joint 5 succeed')
-    if CA[4][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[4][1] - 2 * np.pi <= has_negative_pi_range and CA[4][0] >= has_positive_pi_range:
-                ion5 = True
-                if single_intersection_tf_all: F_list.append(5)
-                # print('joint 5 succeed')
-
-    ion6 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta6_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[5][0] >= tr[0] and CA[5][1] <= tr[1]:
-            ion6 = True
-            if single_intersection_tf_all: F_list.append(6)
-            # print('joint 6 succeed')
-    if CA[5][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[5][1] <= has_negative_pi_range and CA[5][0] + 2 * np.pi >= has_positive_pi_range:
-                ion6 = True
-                if single_intersection_tf_all: F_list.append(6)
-                # print('joint 6 succeed')
-    if CA[5][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[5][1] - 2 * np.pi <= has_negative_pi_range and CA[5][0] >= has_positive_pi_range:
-                ion6 = True
-                if single_intersection_tf_all: F_list.append(6)
-                # print('joint 6 succeed')
-
-    ion7 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    # print(theta7_ranges_union)
-    for tr in theta7_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[6][0] >= tr[0] and CA[6][1] <= tr[1]:
-            ion7 = True
-            if single_intersection_tf_all: F_list.append(7)
-            # print('joint 7 succeed')
-    if CA[6][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[6][1] <= has_negative_pi_range and CA[6][0] + 2 * np.pi >= has_positive_pi_range:
-                ion7 = True
-                if single_intersection_tf_all: F_list.append(7)
-                # print('joint 7 succeed')
-    if CA[6][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[6][1] - 2 * np.pi <= has_negative_pi_range and CA[6][0] >= has_positive_pi_range:
-                ion7 = True
-                if single_intersection_tf_all: F_list.append(7)
-
-    ion7_alpha = False
-    min_alpha1 = 0
-    max_alpha1 = 0
-    theta7_ranges_union = extend_ranges(theta7_ranges_union)
-    # print(theta7_ranges_union)
-    for tr in theta7_ranges_union:
-        if CA[6][0] >= tr[0] and CA[6][1] <= tr[1]:
-            ion7_alpha = True
-            if single_intersection_tf_all: F_list.append(7)
-            min_alpha1 = CA[6][1] - tr[1]
-            max_alpha1 = CA[6][0] - tr[0]
-            if (max_alpha1 - min_alpha1 >= 2 * np.pi) or (tr[0] == -np.pi and tr[1] == np.pi):
-                max_alpha1 = np.pi
-                min_alpha1 = -np.pi
-
-    #if ion1 and ion2 and ion3 and ion4 and ion5 and ion6 and ion7:
-    if ion1 and (ion2 or ion3 or ion4 or ion5 or ion6 or ion7):
-        # print(ion1_alpha, ion2, ion3, ion4, ion5, ion6, ion7_alpha)
-        for index in range(len(beta0_ranges)):
-            min_beta0, max_beta0 = beta0_ranges[index][0], beta0_ranges[index][1]
-            min_beta_f_ftw = max(min_beta0, min_beta1, -np.pi)
-            max_beta_f_ftw = min(max_beta0, max_beta1, np.pi)
-            if min_beta_f_ftw <= max_beta_f_ftw:
-                all_smm_beta_range.append([min_beta_f_ftw, max_beta_f_ftw])
-    #if ion1_alpha and ion2 and ion3 and ion4 and ion5 and ion6 and  ion7_alpha:
-    if (ion1_alpha or ion2 or ion3 or ion4 or ion5 or ion6) and ion7_alpha:
-        for index in range(len(alpha0_ranges)):
-            min_alpha0, max_alpha0 = alpha0_ranges[index][0], alpha0_ranges[index][1]
-            min_alpha_f_ftw = max(min_alpha0, min_alpha1, -np.pi)
-            max_alpha_f_ftw = min(max_alpha0, max_alpha1, np.pi)
-            if min_alpha_f_ftw <= max_alpha_f_ftw:
-                all_alpha_ranges.append([min_alpha_f_ftw, max_alpha_f_ftw])
-    return union_ranges(all_smm_beta_range), union_ranges(all_alpha_ranges),compute_reliability([ion2,ion3,ion4,ion5,ion6],joint_reliabilities[1:-1]),F_list
+    # Keep the existing one-axis-at-a-time sections through the reference pose.
+    beta_ranges = intersect_angle_ranges(union_ranges(beta0_ranges), j1_shifts) if any(reference[1:]) else []
+    alpha_ranges = intersect_angle_ranges(union_ranges(alpha0_ranges), j7_shifts) if any(reference[:-1]) else []
+    return beta_ranges, alpha_ranges, compute_reliability(reference[1:-1], joint_reliabilities[1:-1]), F_list
 
 @measure_time
 def ssm_estimation(grid_sample_num, d, alpha, l, CA):

@@ -1402,6 +1402,57 @@ def to_pi_intervals(a, b):
     else:
         return [[a, np.pi], [-np.pi, b]]
 
+def periodic_angle_intervals(lower, upper):
+    """Split an unwrapped interval into closed intervals in [-pi, pi]."""
+    turn = 2 * np.pi
+    width = upper - lower
+    if width >= turn:
+        return [[-np.pi, np.pi]]
+    if lower < -np.pi or lower > np.pi:
+        lower = wrap_to_pi(lower)
+        upper = lower + width
+    if upper > np.pi:
+        return [[-np.pi, upper - turn], [lower, np.pi]]
+    if lower == -np.pi:
+        return [[lower, upper], [np.pi, np.pi]]
+    if upper == np.pi:
+        return [[-np.pi, -np.pi], [lower, upper]]
+    return [[lower, upper]]
+
+
+def joint_rotation_ranges(projection, limits):
+    """Find the shifts for which the periodic projection covers the limits."""
+    components = union_ranges(projection)
+    if not components:
+        return []
+    if components[0][0] == -np.pi and components[-1][1] == np.pi:
+        if len(components) == 1:
+            return [[-np.pi, np.pi]]
+        components = [*components[1:-1], [components[-1][0], components[0][1] + 2 * np.pi]]
+    lower, upper = limits
+    return union_ranges([
+        interval
+        for lo, hi in components
+        if upper - hi <= lower - lo
+        for interval in periodic_angle_intervals(upper - hi, lower - lo)
+    ])
+
+
+def projection_covers_joint_limits(projection, limits):
+    """Check full coverage of the joint limits at the reference angle."""
+    return any(lo <= 0 <= hi for lo, hi in joint_rotation_ranges(projection, limits))
+
+
+def intersect_angle_ranges(first, second):
+    """Intersect two sets of intervals in the principal angular period."""
+    return union_ranges([
+        [max(a, c), min(b, d)]
+        for a, b in first
+        for c, d in second
+        if max(a, c) <= min(b, d)
+    ])
+
+
 def forward_kinematics_3R(theta, L):
     """
     Computes the forward kinematics for a 3R planar robot arm.

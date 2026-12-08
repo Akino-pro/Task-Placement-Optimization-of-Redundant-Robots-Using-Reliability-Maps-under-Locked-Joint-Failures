@@ -77,18 +77,18 @@ def clip_to_circle(path, radius=3.0):
 # ============================ reliability map =================================
 def compute_all_beta_range():
     """
-    Load beta_list.txt if valid; otherwise compute and save.
+    Load beta_list_periodic.txt if valid; otherwise compute and save.
     """
-    path = "beta_list.txt"
+    path = "beta_list_periodic.txt"
     if os.path.exists(path):
         try:
             with open(path, "r") as f:
                 cached = ast.literal_eval(f.read())
             if isinstance(cached, list) and len(cached) == N:
                 return cached
-            print("Cached beta_list.txt invalid; recomputing...")
+            print("Cached beta_list_periodic.txt invalid; recomputing...")
         except Exception as e:
-            print(f"Failed to load cached beta_list.txt ({e}); recomputing...")
+            print(f"Failed to load cached beta_list_periodic.txt ({e}); recomputing...")
 
     section_length = x_range_sample / N
     x_values = (np.arange(N) + 0.5) * section_length

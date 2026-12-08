@@ -6,6 +6,10 @@ from matplotlib.patches import Rectangle
 from scipy.linalg import null_space
 import matplotlib.pyplot as plt
 
+from helper_functions import (
+    intersect_angle_ranges, joint_rotation_ranges, periodic_angle_intervals,
+    projection_covers_joint_limits,
+)
 from helper_functions import normalize_and_map_colors, sorted_indices, reliability_computation, forward_kinematics_3R, Jacobian_3R, union_ranges
 
 step_size = 0.01
@@ -109,6 +113,7 @@ def extend_ranges(union_ranges):
         extended_ranges.append([has_positive_pi_range, np.pi])
     return extended_ranges
 def find_intersection_points(ssm_theta_list):
+    ranges_by_joint = [periodic_angle_intervals(lo, hi) for lo, hi in C_dot_A]
     tof = False
     counter = 0
     ip_ranges = []
@@ -116,7 +121,8 @@ def find_intersection_points(ssm_theta_list):
     for theta_index in range(len(ssm_theta_list)):
         theta = ssm_theta_list[theta_index]
         theta_flatten = theta.flatten()
-        if all(r[0] <= v <= r[1] for v, r in zip(theta_flatten, C_dot_A)):
+        if all(any(lo <= v <= hi for lo, hi in ranges)
+               for v, ranges in zip(theta_flatten, ranges_by_joint)):
             isin_list.append(theta_index)
             tof = True
             counter += 1
@@ -169,10 +175,12 @@ def find_critical_points(ssm_theta_list):
         # thetas_cp_sum[j] = union_ranges(thetas_cp_sum[j])
     return thetas_cp_sum
 def find_single_intersection(ssm_theta_list):
+    ranges_by_joint = [periodic_angle_intervals(lo, hi) for lo, hi in CA]
     tof = False
     for theta_index in range(len(ssm_theta_list)):
         theta_flatten = ssm_theta_list[theta_index].flatten()
-        if all(r[0] <= v <= r[1] for v, r in zip(theta_flatten, CA)):
+        if all(any(lo <= v <= hi for lo, hi in ranges)
+               for v, ranges in zip(theta_flatten, ranges_by_joint)):
             tof = True
 
     return tof
@@ -274,11 +282,7 @@ def find_random_ssm(x_target, all_ssm_theta_list):
     # print(min_theta1, max_theta1)
     return ik, ip_ranges, cp_ranges, all_ssm_theta_list, ssm_found, single_intersection_tf
 def compute_beta_range(x, y):
-    F_list = [False] * (8)
     target_x = np.array([x, y]).T.reshape((2, 1))
-    all_smm_beta_range = []
-    reliable_beta_ranges = [[], [], [], [], [], [], [],
-                            []]  # the last element for prefailure workspace(task space projection of artificial joint limits)
     all_theta = []
     beta0_ranges = []
     theta1_ranges = []
@@ -301,18 +305,8 @@ def compute_beta_range(x, y):
         for intersection_range in iprs:
             beta0_lm = CA[0][0] - intersection_range[1]
             beta0_um = CA[0][1] - intersection_range[0]
-            # print(beta0_lm)
             # print(beta0_um)
-            if beta0_um - beta0_lm >= 2 * np.pi:
-                beta0_ranges.append([-np.pi, np.pi])
-            elif beta0_lm < -np.pi:
-                beta0_ranges.append([beta0_lm + 2 * np.pi, np.pi])
-                beta0_ranges.append([-np.pi, beta0_um])
-            elif beta0_um > np.pi:
-                beta0_ranges.append([-np.pi, beta0_um - 2 * np.pi])
-                beta0_ranges.append([beta0_lm, np.pi])
-            else:
-                beta0_ranges.append([beta0_lm, beta0_um])
+            beta0_ranges.extend(periodic_angle_intervals(beta0_lm, beta0_um))
 
         if ssm_found_tf:  ssm_found += 1; find_count = 0
 
@@ -328,117 +322,27 @@ def compute_beta_range(x, y):
             if cp_range[0] > -np.inf:
                 theta3_ranges.append(cp_range)
 
-    theta1_ranges_union = union_ranges(theta1_ranges)
-    theta2_ranges_union = union_ranges(theta2_ranges)
-    theta3_ranges_union = union_ranges(theta3_ranges)
+    nominal = union_ranges(beta0_ranges)
+    j1_shifts = joint_rotation_ranges(theta1_ranges, CA[0])
+    j1 = any(lo <= 0 <= hi for lo, hi in j1_shifts)
+    j2 = projection_covers_joint_limits(theta2_ranges, CA[1])
+    j3 = projection_covers_joint_limits(theta3_ranges, CA[2])
+    j1_ranges = intersect_angle_ranges(nominal, j1_shifts)
+    reliable_beta_ranges = [
+        j1_ranges,
+        nominal if j2 else [],
+        nominal if j3 else [],
+        j1_ranges if j2 else [],
+        j1_ranges if j3 else [],
+        nominal if j2 and j3 else [],
+        j1_ranges if j2 and j3 else [],
+        nominal,
+    ]
+    reference = (j1, j2, j3, j1 and j2, j1 and j3, j2 and j3, j1 and j2 and j3, True)
+    F_list = [single_intersection_tf_all and bool(nominal) and covers for covers in reference]
+    return reliable_beta_ranges[6], reliable_beta_ranges, F_list
 
-    ion1 = False
-    min_beta1 = 0
-    max_beta1 = 0
-    theta1_ranges_union = extend_ranges(theta1_ranges_union)
-    for tr in theta1_ranges_union:
-        if CA[0][0] >= tr[0] and CA[0][1] <= tr[1]:
-            ion1 = True
-            min_beta1 = CA[0][1] - tr[1]
-            max_beta1 = CA[0][0] - tr[0]
-            if (max_beta1 - min_beta1 >= 2 * np.pi) or (tr[0] == -np.pi and tr[1] == np.pi):
-                max_beta1 = np.pi
-                min_beta1 = -np.pi
-    ion2 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta2_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[1][0] >= tr[0] and CA[1][1] <= tr[1]:
-            ion2 = True
-    if CA[1][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[1][1] <= has_negative_pi_range and CA[1][0] + 2 * np.pi >= has_positive_pi_range:
-                ion2 = True
-    if CA[1][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[1][1] - 2 * np.pi <= has_negative_pi_range and CA[1][0] >= has_positive_pi_range:
-                ion2 = True
-    min_beta2 = -np.pi
-    max_beta2 = np.pi
 
-    ion3 = False
-    has_negative_pi_range = None
-    has_positive_pi_range = None
-    for tr in theta3_ranges_union:
-        if tr[0] == -np.pi:
-            has_negative_pi_range = tr[1]
-        if tr[1] == np.pi:
-            has_positive_pi_range = tr[0]
-        if CA[2][0] >= tr[0] and CA[2][1] <= tr[1]:
-            ion3 = True
-    if CA[2][0] < -np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[2][1] <= has_negative_pi_range and CA[2][0] + 2 * np.pi >= has_positive_pi_range:
-                ion3 = True
-    if CA[2][1] > np.pi:
-        if has_negative_pi_range is not None and has_positive_pi_range is not None:
-            if CA[2][1] - 2 * np.pi <= has_negative_pi_range and CA[2][0] >= has_positive_pi_range:
-                ion3 = True
-    min_beta3 = -np.pi
-    max_beta3 = np.pi
-
-    for index in range(len(beta0_ranges)):
-        reliable_beta_ranges[-1].append(beta0_ranges[index])  # prefailure workspace
-        min_beta0, max_beta0 = beta0_ranges[index][0], beta0_ranges[index][1]
-
-        if single_intersection_tf_all: F_list[-1] = True
-        if ion1:
-            if single_intersection_tf_all: F_list[0] = True
-            min_beta_f_1 = max(min_beta0, min_beta1)
-            max_beta_f_1 = min(max_beta0, max_beta1)
-            if min_beta_f_1 <= max_beta_f_1:
-                reliable_beta_ranges[0].append([min_beta_f_1, max_beta_f_1])
-        if ion2:
-            if single_intersection_tf_all: F_list[1] = True
-            min_beta_f_2 = max(min_beta0, min_beta2)
-            max_beta_f_2 = min(max_beta0, max_beta2)
-            if min_beta_f_2 <= max_beta_f_2:
-                reliable_beta_ranges[1].append([min_beta_f_2, max_beta_f_2])
-        if ion3:
-            if single_intersection_tf_all: F_list[2] = True
-            min_beta_f_3 = max(min_beta0, min_beta3)
-            max_beta_f_3 = min(max_beta0, max_beta3)
-            if min_beta_f_3 <= max_beta_f_3:
-                reliable_beta_ranges[2].append([min_beta_f_3, max_beta_f_3])
-        if ion1 and ion2:
-            if single_intersection_tf_all: F_list[3] = True
-            min_beta_f_12 = max(min_beta0, min_beta1, min_beta2)
-            max_beta_f_12 = min(max_beta0, max_beta1, max_beta2)
-            if min_beta_f_12 <= max_beta_f_12:
-                reliable_beta_ranges[3].append([min_beta_f_12, max_beta_f_12])
-        if ion1 and ion3:
-            if single_intersection_tf_all: F_list[4] = True
-            min_beta_f_13 = max(min_beta0, min_beta1, min_beta3)
-            max_beta_f_13 = min(max_beta0, max_beta1, max_beta3)
-            if min_beta_f_13 <= max_beta_f_13:
-                reliable_beta_ranges[4].append([min_beta_f_13, max_beta_f_13])
-        if ion2 and ion3:
-            if single_intersection_tf_all: F_list[5] = True
-            min_beta_f_23 = max(min_beta0, min_beta2, min_beta3)
-            max_beta_f_23 = min(max_beta0, max_beta2, max_beta3)
-            if min_beta_f_23 <= max_beta_f_23:
-                reliable_beta_ranges[5].append([min_beta_f_23, max_beta_f_23])
-        if ion1 and ion2 and ion3:
-            if single_intersection_tf_all: F_list[6] = True
-            min_beta_f_ftw = max(min_beta0, min_beta1, min_beta2, min_beta3)
-            max_beta_f_ftw = min(max_beta0, max_beta1, max_beta2, max_beta3)
-
-            if min_beta_f_ftw <= max_beta_f_ftw:
-                all_smm_beta_range.append([min_beta_f_ftw, max_beta_f_ftw])
-                reliable_beta_ranges[6].append([min_beta_f_ftw, max_beta_f_ftw])
-
-    for rbr_index in range(len(reliable_beta_ranges)):
-        reliable_beta_ranges[rbr_index] = union_ranges(reliable_beta_ranges[rbr_index])
-    return union_ranges(all_smm_beta_range), reliable_beta_ranges, F_list
 
 def main_function():
 

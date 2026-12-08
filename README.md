@@ -122,7 +122,7 @@ These scripts typically:
 
 This script:
 
-- computes or loads cached planar beta-range data from `beta_list.txt`,
+- computes or loads cached planar beta-range data from `beta_list_periodic.txt`,
 - builds a 2D reliability map over the planar workspace,
 - creates several task shapes such as line, triangle, rectangle, circle, and random curves,
 - searches over pose candidates and prints CSV-style summary rows,
@@ -166,4 +166,4 @@ If you want to reproduce a different robot or scenario, start by editing those c
 - Most scripts are research prototypes rather than packaged modules.
 - Several scripts rely on interactive Matplotlib windows via `plt.show()`.
 - Some visualization scripts expect precomputed data files that are not generated automatically by every other script.
-- Cached files such as `beta_list.txt` may be created on first run by the task-placement scripts.
+- Cached files such as `beta_list_periodic.txt` may be created on first run by the task-placement scripts.

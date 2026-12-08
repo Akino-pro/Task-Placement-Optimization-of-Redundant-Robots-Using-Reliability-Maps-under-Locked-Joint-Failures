@@ -672,10 +672,10 @@ def run_search_and_indices(
 # ========================= reliability / field generation ======================
 def compute_all_beta_range():
     """
-    If beta_list.txt exists and is valid, load and return it.
+    If beta_list_periodic.txt exists and is valid, load and return it.
     Otherwise compute, save, and return.
     """
-    path = "beta_list.txt"
+    path = "beta_list_periodic.txt"
 
     if os.path.exists(path):
         try:
@@ -684,9 +684,9 @@ def compute_all_beta_range():
             cached = ast.literal_eval(content)
             if isinstance(cached, list) and len(cached) == N:
                 return cached
-            print("Cached beta_list.txt found but shape invalid; recomputing...")
+            print("Cached beta_list_periodic.txt found but shape invalid; recomputing...")
         except Exception as e:
-            print(f"Failed to load cached beta_list.txt ({e}); recomputing...")
+            print(f"Failed to load cached beta_list_periodic.txt ({e}); recomputing...")
 
     section_length = x_range_sample / N
     x_values = (np.arange(N) + 0.5) * section_length
