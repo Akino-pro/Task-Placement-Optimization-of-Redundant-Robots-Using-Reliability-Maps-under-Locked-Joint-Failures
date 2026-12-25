@@ -7,6 +7,7 @@ from roboticstoolbox import DHRobot, RevoluteDH
 from spatialmath import SE3
 from scipy.spatial.transform import Rotation as R
 from helper_functions import (
+    feasible_joint_projection,
     intersect_angle_ranges, joint_rotation_ranges, periodic_angle_intervals,
     projection_covers_joint_limits,
 )
@@ -195,62 +196,13 @@ def stepwise_ssm(theta, n_j, Tep, previous_n_j, robot):
 
     return theta_next, new_n_j, n_j
 def find_intersection_points(ssm_theta_list, C_dot_A):
-    counter = 0
-    ip_ranges = []
-    isin_list = []
-    for theta_index in range(len(ssm_theta_list)):
-        theta = ssm_theta_list[theta_index]
-        theta_flatten = theta.flatten()
-        if all(any(r[0] <= v <= r[1] for r in ranges) for v, ranges in zip(theta_flatten, C_dot_A)):
-            isin_list.append(theta_index)
-            tof = True
-            counter += 1
-    ip_index_ranges = []
-    if len(isin_list) != 0: ip_index_ranges = find_ranges(isin_list)
+    return feasible_joint_projection(ssm_theta_list, C_dot_A)
 
-    for index_range in ip_index_ranges:
-        local_min_theta1 = 100
-        local_max_theta1 = -100
-        for i in range(index_range[0], index_range[1] + 1):
-            if ssm_theta_list[i][0][0] < local_min_theta1:
-                local_min_theta1 = ssm_theta_list[i][0][0]
-            if ssm_theta_list[i][0][0] > local_max_theta1:
-                local_max_theta1 = ssm_theta_list[i][0][0]
-        if np.abs(local_min_theta1 + np.pi) <= 1e-2: local_min_theta1 = -np.pi
-        if np.abs(local_min_theta1 - np.pi) <= 1e-2: local_min_theta1 = np.pi
-        if np.abs(local_max_theta1 + np.pi) <= 1e-2: local_max_theta1 = -np.pi
-        if np.abs(local_max_theta1 - np.pi) <= 1e-2: local_max_theta1 = np.pi
-        ip_ranges.append([local_min_theta1, local_max_theta1])
-        # print([local_min_theta1, local_max_theta1])
-    return union_ranges(ip_ranges)
+
 def find_ip_7th_joint(ssm_theta_list, C_dot_A_7th):
-    counter = 0
-    ip_ranges = []
-    isin_list = []
-    for theta_index in range(len(ssm_theta_list)):
-        theta_flatten = ssm_theta_list[theta_index].flatten()
-        if all(any(r[0] <= v <= r[1] for r in ranges) for v, ranges in zip(theta_flatten, C_dot_A_7th)):
-            isin_list.append(theta_index)
-            tof = True
-            counter += 1
-    ip_index_ranges = []
-    if len(isin_list) != 0: ip_index_ranges = find_ranges(isin_list)
+    return feasible_joint_projection(ssm_theta_list, C_dot_A_7th, axis=6)
 
-    for index_range in ip_index_ranges:
-        local_min_theta7 = 100
-        local_max_theta7 = -100
-        for i in range(index_range[0], index_range[1] + 1):
-            if ssm_theta_list[i][6][0] < local_min_theta7:
-                local_min_theta7 = ssm_theta_list[i][6][0]
-            if ssm_theta_list[i][6][0] > local_max_theta7:
-                local_max_theta7 = ssm_theta_list[i][6][0]
-        if np.abs(local_min_theta7 + np.pi) <= 1e-2: local_min_theta7 = -np.pi
-        if np.abs(local_min_theta7 - np.pi) <= 1e-2: local_min_theta7 = np.pi
-        if np.abs(local_max_theta7 + np.pi) <= 1e-2: local_max_theta7 = -np.pi
-        if np.abs(local_max_theta7 - np.pi) <= 1e-2: local_max_theta7 = np.pi
-        ip_ranges.append([local_min_theta7, local_max_theta7])
-        # print([local_min_theta1, local_max_theta1])
-    return union_ranges(ip_ranges)
+
 def find_ranges(nums):
     # Sort the input list
     nums = sorted(set(nums))

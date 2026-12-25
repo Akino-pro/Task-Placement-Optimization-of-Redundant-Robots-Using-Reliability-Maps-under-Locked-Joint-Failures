@@ -1420,6 +1420,31 @@ def periodic_angle_intervals(lower, upper):
     return [[lower, upper]]
 
 
+def feasible_joint_projection(ssm_theta_list, ranges_by_joint, axis=0):
+    """Project each contiguous feasible SSM run onto one joint's angle circle."""
+    if not len(ssm_theta_list):
+        return []
+    q = np.asarray(ssm_theta_list, dtype=float).reshape(len(ssm_theta_list), len(ranges_by_joint))
+    feasible = np.ones(len(q), dtype=bool)
+    for j, intervals in enumerate(ranges_by_joint):
+        inside = np.zeros(len(q), dtype=bool)
+        for lo, hi in intervals:
+            inside |= (lo <= q[:, j]) & (q[:, j] <= hi)
+        feasible &= inside
+
+    # A jump across ±pi is a short arc. Unwrap before taking extrema, but
+    # never interpolate across samples excluded by another joint's limits.
+    edges = np.flatnonzero(np.diff(np.r_[False, feasible, False]))
+    arcs = []
+    for start, stop in edges.reshape(-1, 2):
+        angles = np.unwrap(q[start:stop, axis])
+        lo, hi = float(angles.min()), float(angles.max())
+        if hi - lo >= 2 * np.pi - 1e-12:
+            return [[-np.pi, np.pi]]
+        arcs.extend(periodic_angle_intervals(lo, hi))
+    return union_ranges(arcs)
+
+
 def joint_rotation_ranges(projection, limits):
     """Find the shifts for which the periodic projection covers the limits."""
     components = union_ranges(projection)

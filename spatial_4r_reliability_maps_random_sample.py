@@ -8,6 +8,7 @@ import matplotlib.pyplot as plt
 from spatialmath import SE3
 
 from helper_functions import (
+    feasible_joint_projection,
     intersect_angle_ranges, joint_rotation_ranges, periodic_angle_intervals,
     projection_covers_joint_limits,
 )
@@ -165,35 +166,10 @@ def stepwise_ssm(theta, n_j, x_target, previous_n_j, robot):
 
     return theta_next, new_n_j, n_j
 def find_intersection_points(ssm_theta_list, C_dot_A):
-    tof = False
-    counter = 0
-    ip_ranges = []
-    isin_list = []
-    for theta_index in range(len(ssm_theta_list)):
-        theta = ssm_theta_list[theta_index]
-        theta_flatten = theta.flatten()
-        if all(any(r[0] <= v <= r[1] for r in ranges) for v, ranges in zip(theta_flatten, C_dot_A)):
-            isin_list.append(theta_index)
-            tof = True
-            counter += 1
-    ip_index_ranges = []
-    if len(isin_list) != 0: ip_index_ranges = find_ranges(isin_list)
+    arcs = feasible_joint_projection(ssm_theta_list, C_dot_A)
+    return arcs, bool(arcs)
 
-    for index_range in ip_index_ranges:
-        local_min_theta1 = 100
-        local_max_theta1 = -100
-        for i in range(index_range[0], index_range[1] + 1):
-            if ssm_theta_list[i][0][0] < local_min_theta1:
-                local_min_theta1 = ssm_theta_list[i][0][0]
-            if ssm_theta_list[i][0][0] > local_max_theta1:
-                local_max_theta1 = ssm_theta_list[i][0][0]
-        if np.abs(local_min_theta1 + np.pi) <= 1e-2: local_min_theta1 = -np.pi
-        if np.abs(local_min_theta1 - np.pi) <= 1e-2: local_min_theta1 = np.pi
-        if np.abs(local_max_theta1 + np.pi) <= 1e-2: local_max_theta1 = -np.pi
-        if np.abs(local_max_theta1 - np.pi) <= 1e-2: local_max_theta1 = np.pi
-        ip_ranges.append([local_min_theta1, local_max_theta1])
-        # print([local_min_theta1, local_max_theta1])
-    return union_ranges(ip_ranges), tof
+
 def find_ranges(nums):
     # Sort the input list
     nums = sorted(set(nums))

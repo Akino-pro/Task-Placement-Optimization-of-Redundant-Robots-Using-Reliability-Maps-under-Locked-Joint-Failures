@@ -7,6 +7,7 @@ from scipy.linalg import null_space
 import matplotlib.pyplot as plt
 
 from helper_functions import (
+    feasible_joint_projection,
     intersect_angle_ranges, joint_rotation_ranges, periodic_angle_intervals,
     projection_covers_joint_limits,
 )
@@ -114,35 +115,10 @@ def extend_ranges(union_ranges):
     return extended_ranges
 def find_intersection_points(ssm_theta_list):
     ranges_by_joint = [periodic_angle_intervals(lo, hi) for lo, hi in C_dot_A]
-    tof = False
-    counter = 0
-    ip_ranges = []
-    isin_list = []
-    for theta_index in range(len(ssm_theta_list)):
-        theta = ssm_theta_list[theta_index]
-        theta_flatten = theta.flatten()
-        if all(any(lo <= v <= hi for lo, hi in ranges)
-               for v, ranges in zip(theta_flatten, ranges_by_joint)):
-            isin_list.append(theta_index)
-            tof = True
-            counter += 1
-    ip_index_ranges = []
-    if len(isin_list) != 0: ip_index_ranges = find_ranges(isin_list)
+    arcs = feasible_joint_projection(ssm_theta_list, ranges_by_joint)
+    return arcs, bool(arcs)
 
-    for index_range in ip_index_ranges:
-        local_min_theta1 = 100
-        local_max_theta1 = -100
-        for i in range(index_range[0], index_range[1] + 1):
-            if ssm_theta_list[i][0][0] < local_min_theta1:
-                local_min_theta1 = ssm_theta_list[i][0][0]
-            if ssm_theta_list[i][0][0] > local_max_theta1:
-                local_max_theta1 = ssm_theta_list[i][0][0]
-        if np.abs(local_min_theta1 + np.pi) <= 1e-3: local_min_theta1 = -np.pi
-        if np.abs(local_min_theta1 - np.pi) <= 1e-3: local_min_theta1 = np.pi
-        if np.abs(local_max_theta1 + np.pi) <= 1e-3: local_max_theta1 = -np.pi
-        if np.abs(local_max_theta1 - np.pi) <= 1e-3: local_max_theta1 = np.pi
-        ip_ranges.append([local_min_theta1, local_max_theta1])
-    return ip_ranges, tof
+
 def find_critical_points(ssm_theta_list):
     thetas_cp_range = [[np.inf, -np.inf], [np.inf, -np.inf], [np.inf, -np.inf]]
     thetas_cp_sum = [[], [], []]
